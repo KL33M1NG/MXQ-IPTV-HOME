@@ -3,3 +3,7 @@
 local.properties
 *.jks
 *.keystore
+
+APK/
+Respaldo/
+APK-V1.1/

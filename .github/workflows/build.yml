@@ -3,7 +3,7 @@ name: Compilar MXQ IPTV Home
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, desarrollo-v1.1]
 
 permissions:
   contents: read
@@ -48,3 +48,4 @@ jobs:
           name: MXQ-IPTV-HOME
           path: MXQ-IPTV-HOME.apk
           if-no-files-found: error
+
