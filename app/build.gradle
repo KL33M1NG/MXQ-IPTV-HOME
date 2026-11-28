@@ -1,10 +1,15 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+}
+
 android {
+    namespace 'ar.mxq.iptvhome'
+    compileSdk 34
+
     lint {
         disable 'ExpiredTargetSdkVersion'
     }
-    namespace 'ar.mxq.iptvhome'
-    compileSdk 34
+
     defaultConfig {
         applicationId 'ar.mxq.iptvhome'
         minSdk 25
@@ -12,9 +17,27 @@ android {
         versionCode 2
         versionName '1.1'
     }
+
+    signingConfigs {
+        permanent {
+            if (System.getenv("MXQ_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("MXQ_KEYSTORE_PATH"))
+                storePassword System.getenv("MXQ_STORE_PASSWORD")
+                keyAlias System.getenv("MXQ_KEY_ALIAS")
+                keyPassword System.getenv("MXQ_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.permanent
+            minifyEnabled false
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
 }
-

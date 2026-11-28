@@ -13,9 +13,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -27,25 +27,49 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
-      - name: Verificar Android SDK
-        run: |
-          echo "$ANDROID_HOME"
-          sdkmanager --version
-          ls "$ANDROID_HOME/platforms"
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Compilar APK
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Recuperar firma privada
+        shell: bash
+        env:
+          MXQ_KEYSTORE_BASE64: ${{ secrets.MXQ_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          test -n "$MXQ_KEYSTORE_BASE64"
+          printf '%s' "$MXQ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mxq-iptv-home.jks"
+
+      - name: Compilar APK firmada
+        env:
+          MXQ_KEYSTORE_PATH: ${{ runner.temp }}/mxq-iptv-home.jks
+          MXQ_STORE_PASSWORD: ${{ secrets.MXQ_STORE_PASSWORD }}
+          MXQ_KEY_PASSWORD: ${{ secrets.MXQ_KEY_PASSWORD }}
+          MXQ_KEY_ALIAS: ${{ secrets.MXQ_KEY_ALIAS }}
+        run: |
+          gradle --no-daemon :app:assembleRelease :app:lintRelease
 
       - name: Preparar APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk MXQ-IPTV-HOME.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MXQ-IPTV-HOME.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Verificar certificado
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs MXQ-IPTV-HOME.apk | tee certificate.txt
+
+          grep -qi "e15920fa48e3fd86d754b196a2f9f07e0d9dbe2491933653a4ab15629d71ca52" certificate.txt
+
+          echo "Firma permanente verificada correctamente"
+
+      - name: Eliminar clave temporal
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mxq-iptv-home.jks"
+
+      - name: Publicar APK firmada
+        uses: actions/upload-artifact@v4
         with:
-          name: MXQ-IPTV-HOME
+          name: MXQ-IPTV-HOME-FIRMADA
           path: MXQ-IPTV-HOME.apk
           if-no-files-found: error
-
