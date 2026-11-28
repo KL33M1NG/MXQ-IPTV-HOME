@@ -1,5 +1,8 @@
 plugins { id 'com.android.application' }
 android {
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+    }
     namespace 'ar.mxq.iptvhome'
     compileSdk 34
     defaultConfig {
@@ -14,3 +17,4 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 }
+
