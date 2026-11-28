@@ -21,8 +21,17 @@ jobs:
           java-version: '17'
 
       - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Verificar Android SDK
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          echo "$ANDROID_HOME"
+          sdkmanager --version
+          ls "$ANDROID_HOME/platforms"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -38,3 +47,4 @@ jobs:
         with:
           name: MXQ-IPTV-HOME
           path: MXQ-IPTV-HOME.apk
+          if-no-files-found: error
