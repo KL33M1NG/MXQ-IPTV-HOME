@@ -1,6 +1,14 @@
 package ar.mxq.iptvhome;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.os.Handler;
+import android.os.SystemClock;
+import android.os.StatFs;
+import android.os.Environment;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -25,6 +33,8 @@ public final class HomeActivity extends Activity {
     private TextView status;
     private Button auto;
     private boolean pending;
+    private final Handler handler = new Handler();
+    private Runnable autoTask;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -47,7 +57,14 @@ public final class HomeActivity extends Activity {
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-1,-2);
         statusLp.setMargins(0,dp(12),0,dp(16));
         root.addView(status,statusLp);
-        Button tv = button("Ver televisión", () -> openOtt());
+        Button tv = button("Ver televisión", () -> {
+            cancelAuto();
+            openOtt();
+        });
+        tv.setOnLongClickListener(v -> {
+            showMaintenance();
+            return true;
+        });
         add(root,tv);
         Button settings = button("Configuración de Android", () -> openSettings(Settings.ACTION_SETTINGS));
         add(root,settings);
@@ -59,7 +76,7 @@ public final class HomeActivity extends Activity {
         add(root,auto);
         Button home = button("Cambiar pantalla de inicio", () -> openSettings(Settings.ACTION_HOME_SETTINGS));
         add(root,home);
-        TextView footer = text("MXQ IPTV HOME  ·  V1.0", 11, 0xff777f8c);
+        TextView footer = text("V1.1 - Mantener OK en Ver televisión: mantenimiento", 11, 0xff777f8c);
         LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(-1,-2);
         footerLp.setMargins(0,dp(12),0,0);
         root.addView(footer,footerLp);
@@ -84,12 +101,115 @@ public final class HomeActivity extends Activity {
         attemptedThisProcess = true;
         pending = true;
         status.setText("Iniciando televisión en vivo...");
-        // No artificial delay, no service, no polling.
-        status.post(() -> {
-            pending = false;
-            if (isFinishing() || isDestroyed()) return;
-            if (openOtt() && boot != null) prefs.edit().putString("last_boot",boot).apply();
-        });
+        final long deadline = SystemClock.elapsedRealtime() + 15000;
+
+        autoTask = new Runnable() {
+            private int failures;
+
+            @Override public void run() {
+                if (!pending || isFinishing() || isDestroyed()) return;
+
+                if (!prefs.getBoolean("auto", true)) {
+                    cancelAuto();
+                    return;
+                }
+
+                if (!connected()) {
+                    if (SystemClock.elapsedRealtime() < deadline) {
+                        status.setText("Esperando conexión de red...");
+                        handler.postDelayed(this, 500);
+                    } else {
+                        cancelAuto();
+                        status.setText("Sin conexión. Usá Ver televisión.");
+                    }
+                    return;
+                }
+
+                if (openOtt()) {
+                    if (boot != null) {
+                        prefs.edit().putString("last_boot", boot).apply();
+                    }
+                    cancelAuto();
+                } else if (++failures < 3) {
+                    handler.postDelayed(this, 1000);
+                } else {
+                    cancelAuto();
+                }
+            }
+        };
+
+        handler.post(autoTask);
+    }
+
+    private void cancelAuto() {
+        pending = false;
+        if (autoTask != null) handler.removeCallbacks(autoTask);
+        autoTask = null;
+    }
+
+    @Override protected void onStop() {
+        cancelAuto();
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        cancelAuto();
+        super.onDestroy();
+    }
+
+    private NetworkInfo network() {
+        try {
+            ConnectivityManager manager =
+                (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return manager == null ? null : manager.getActiveNetworkInfo();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private boolean connected() {
+        NetworkInfo info = network();
+        return info != null && info.isConnected();
+    }
+
+    private void showMaintenance() {
+        cancelAuto();
+
+        ActivityManager manager =
+            (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+
+        ActivityManager.MemoryInfo mem =
+            new ActivityManager.MemoryInfo();
+
+        manager.getMemoryInfo(mem);
+
+        StatFs disk = new StatFs(
+            Environment.getDataDirectory().getPath()
+        );
+
+        NetworkInfo net = network();
+
+        String message =
+            "RAM disponible: " + (mem.availMem / 1048576) + " MiB"
+            + "\nRAM total: " + (mem.totalMem / 1048576) + " MiB"
+            + "\nAlmacenamiento libre: "
+            + (disk.getAvailableBytes() / 1048576) + " MiB"
+            + "\nRed: "
+            + (net != null && net.isConnected()
+                ? net.getTypeName() : "Sin conexión")
+            + "\nTiempo encendido: "
+            + (SystemClock.elapsedRealtime() / 60000) + " min"
+            + "\nInicio automático: "
+            + (prefs.getBoolean("auto", true) ? "Sí" : "No");
+
+        new AlertDialog.Builder(this)
+            .setTitle("Mantenimiento - MXQ IPTV")
+            .setMessage(message)
+            .setPositiveButton("Ver televisión", (d,w) -> openOtt())
+            .setNeutralButton("Ajustes", (d,w) ->
+                openSettings(Settings.ACTION_SETTINGS))
+            .setNegativeButton("Cerrar", null)
+            .show();
     }
 
     private String bootIdentity() {
@@ -126,6 +246,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void openSettings(String action) {
+        cancelAuto();
         try { startActivity(new Intent(action)); }
         catch (ActivityNotFoundException e) {
             if (!Settings.ACTION_SETTINGS.equals(action)) openSettings(Settings.ACTION_SETTINGS);
